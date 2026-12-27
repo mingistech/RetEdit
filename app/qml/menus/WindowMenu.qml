@@ -28,14 +28,24 @@ MenuBar {
         title: qsTr("File")
         MenuItem { action: newWindowAction }
         MenuItem { action: newTabAction }
+        MenuItem { action: openAction }
+        MenuItem { action: saveAction }
+        MenuItem { action: saveAsAction }
+        MenuSeparator { }
         MenuItem { action: closeTabAction }
         MenuSeparator { }
         MenuItem { action: quitAction }
     }
     Menu {
         title: qsTr("Edit")
+        MenuItem { action: undoAction }
+        MenuItem { action: redoAction }
+        MenuSeparator {}
+        MenuItem { action: cutAction }
         MenuItem { action: copyAction }
         MenuItem { action: pasteAction }
+        MenuSeparator {}
+        MenuItem { action: selectAllAction }
         MenuSeparator {}
         MenuItem { action: showsettingsAction }
     }

@@ -81,14 +81,85 @@ ApplicationWindow {
         }
     }
     Action {
+        id: openAction
+        text: qsTr("Open...")
+        shortcut: StandardKey.Open
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.openFile()
+        }
+    }
+    Action {
+        id: saveAction
+        text: qsTr("Save")
+        shortcut: StandardKey.Save
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.saveFile()
+        }
+    }
+    Action {
+        id: saveAsAction
+        text: qsTr("Save As...")
+        shortcut: appSettings.isMacOS ? "Meta+Shift+S" : "Ctrl+Shift+S"
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.saveFileAs()
+        }
+    }
+    Action {
+        id: undoAction
+        text: qsTr("Undo")
+        shortcut: StandardKey.Undo
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.editor.undo()
+        }
+    }
+    Action {
+        id: redoAction
+        text: qsTr("Redo")
+        shortcut: StandardKey.Redo
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.editor.redo()
+        }
+    }
+    Action {
+        id: cutAction
+        text: qsTr("Cut")
+        shortcut: appSettings.isMacOS ? StandardKey.Cut : "Ctrl+Shift+X"
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.editor.cut()
+        }
+    }
+    Action {
         id: copyAction
         text: qsTr("Copy")
         shortcut: appSettings.isMacOS ? StandardKey.Copy : "Ctrl+Shift+C"
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.editor.copy()
+        }
     }
     Action {
         id: pasteAction
         text: qsTr("Paste")
         shortcut: appSettings.isMacOS ? StandardKey.Paste : "Ctrl+Shift+V"
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.editor.paste()
+        }
+    }
+    Action {
+        id: selectAllAction
+        text: qsTr("Select All")
+        shortcut: StandardKey.SelectAll
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.editor.selectAll()
+        }
     }
     Action {
         id: zoomIn

@@ -41,12 +41,14 @@ place).
 | Milestone | Status | Last updated |
 |---|---|---|
 | M1 — Fork & strip | 🟡 In progress | 2026-12-26 |
-| M2 — Editor engine | 🟡 In progress (v1 renders) | 2026-12-26 |
+| M2 — Editor engine | 🟡 In progress (file I/O added) | 2026-12-26 |
 | M3 — Themes & fonts | ⬜ Not started | 2026-12-26 |
 | M4 — Editor UX & packaging | ⬜ Not started | 2026-12-26 |
 
-**Current focus:** M2/M3 — next up: M2 v1 polish (file open/save, find/replace)
-and M3 (theme/font settings UI).
+**Current focus:** M2 v1 polish — **file open/save implemented** (open/save/save-as
+dialogs, unsaved-changes guard, dirty-title indicator, folder memory; pending
+user test). Still to come: find/replace, tab-close/window-close
+unsaved-changes guard (M4), and M3 (theme/font settings UI).
 
 **Bloom brightness parity: ✅ RESOLVED (user-verified 2026-12-26).** The
 slider→intensity remap below fixed the discrepancy; the user confirmed the
@@ -254,6 +256,8 @@ the completion date in §9.)*
 | 2026-12-26 | Paint the captured texture in the **theme's own** `fontColor`/`backgroundColor` (not hardcoded white-on-black) | The shaders' `convertWithChroma()` weights the theme colors by the texture's own per-channel luminance (`rgb2grey`). cool-retro-term's `QMLTermWidget` paints its glyphs in the theme colors (`colorScheme` reads `appSettings`), so its texture carries the theme's luminance profile and the bloom responds to the sliders accordingly. A white-on-black texture has a different luminance (`rgb2grey(white)=0.97` vs ~0.59 for the default amber) AND a different channel balance, which is why white-on-black rendered a visibly dimmer/washed-out glow at equal slider values. User confirmed: "RetEdit@100% ≈ cool-retro-term@60%". **⚠️ REVERTED — this approach was tried and rolled back:** painting the texture in theme colors instead flooded the backdrop with a solid theme color rather than showing bright glyphs on a dark field. The claim that "matching the texture makes the output identical" was WRONG; the exact mechanism is not fully understood. See §9. |
 | 2026-12-26 | Keep the `TextArea`'s `selectionColor`/`selectedTextColor` swapped (selection = inverted theme colors) | Mirrors the terminal widget's inverted-selection look so selected text stays readable against the highlight; the shader recolors the whole texture (selection included) exactly as it did for the terminal widget. **Note:** this was left unchanged by the rollback (the selection colors were already in the M2 rewrite); the selection-color interplay is a suspect in the still-open bloom question, see §9 |
 | 2026-12-26 | Remap the Bloom slider→intensity translation in `utils.js` (`bloomIntensity()`) instead of changing the texture's color | User's explicit spec after rejecting the texture-color approach: keep the slider's visible range at 0–100%, but 0% → no bloom, 60% → the old 100% intensity, 100% → ~166.7% of the old maximum, linear and continuous across the whole range. The mapping is defined once in `utils.js` and consumed by both the static and dynamic shader bindings; stored slider values, profiles, and all other effects/UI stay unchanged. |
+| 2026-12-26 | RetEdit is a **plain-text editor**: open/save dialogs default to `*.txt` (with an "All Files" fallback), and saves default to the `.txt` suffix; rich-text formats are never read or written | User: "I think this app should only edit .txt files not rich text." `TextArea` is plain-text by nature; the dialog filters + `defaultSuffix` + `ensureTextSuffix()` enforce the `.txt` default while "All Files" keeps other text formats (`.md`, `.log`, extension-less files like `Makefile`) reachable |
+| 2026-12-26 | Unsaved-changes guard (Save/Discard/Cancel) on open/new, with a deferred-action chain (`pendingAction`) so the chosen action runs after the save completes | Silent data loss on Cmd+O is the worst kind of bug; the guard reuses the editor's own `dirty` state. Tab-close/window-close guards are deferred to M4 |
 
 ## 8. Learnings & gotchas
 
@@ -475,3 +479,29 @@ what's next.)*
   confirmed the fix: "That fixed the issue." The bloom now matches
   cool-retro-term at equal slider values. **Next:** M2 v1 polish (file
   open/save, find/replace) and M3 (theme/font settings UI).
+
+- **2026-12-26** — File open/save (M2 v1 polish, part 1). Replaced the
+  previous agent's non-functional file-I/O scaffolding (its `openFile()` /
+  `saveFile()` referenced `openDialog` / `saveAsDialog` ids that were never
+  defined) with a complete implementation. **Changes (5 files):**
+  (1) `PreprocessedTerminal.qml` — full file-I/O section: `loadFile()`,
+  `writeFile()`, `saveFile()`, `saveFileAs()`, `saveAsTo()`,
+  `setProgrammaticText()` (assign text without marking dirty),
+  `ensureTextSuffix()` (default `.txt`), folder memory (`lastFolder`), and an
+  unsaved-changes guard (`withUnsavedGuard()` / `runPending()` /
+  `pendingAction`) so open/new never silently discard edits; added the
+  open/save-as `FileDialog`s (`.txt` filter + "All Files"), the
+  Save/Discard/Cancel `MessageDialog`, and a file-error `MessageDialog`;
+  `onTextChanged` now refreshes the title so the dirty `*` appears;
+  `Component.onCompleted` sets `loaded` so only real edits mark dirty.
+  (2) `TerminalContainer.qml` — expose the editor (`property alias editor`)
+  and forward `openFile`/`newFile`/`saveFile`/`saveFileAs`.
+  (3) `TerminalTabs.qml` — `currentContainer()` (via `stack.itemAt`).
+  (4) `TerminalWindow.qml` — wired the previously-dead Copy/Paste actions and
+  added Open/Save/Save As + Undo/Redo/Cut/Paste/Select All actions with
+  standard shortcuts. (5) `menus/WindowMenu.qml` — File menu gains
+  Open…/Save/Save As…; Edit menu gains Undo/Redo/Cut/Paste/Select All.
+  Build verified (Qt 6.12.1, incremental `make`, qrc regenerated) and a
+  6-second smoke launch produced zero QML errors. **Next:** user to test
+  open/save; then find/replace, tab-close/window-close unsaved-changes guard
+  (M4), and M3 (theme/font settings UI).

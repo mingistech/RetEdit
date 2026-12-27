@@ -24,6 +24,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Window
 
 import "menus"
@@ -73,11 +74,14 @@ Item {
     // ---- editor state ----
     property string fileUrl: ""
     property bool dirty: false
-    // Set once the user (or a file load) changes the text, so the initial
-    // banner doesn't mark the buffer dirty.
+    // Set once the initial banner has been installed, so that programmatic
+    // text changes (opening a file, starting a new one) don't mark the
+    // buffer dirty; only real user edits do.
     property bool loaded: false
-    // Directory the open/save dialogs start in (shared with the file ops below).
+    // Folder the open/save dialogs start in; updated from the dialogs.
     property url lastFolder: ""
+    // Action deferred until the unsaved-changes question is answered.
+    property var pendingAction: null
 
     function updateSources() {
         editor.update()
@@ -88,6 +92,17 @@ Item {
     // The editor owns its own buffer state (text, fileUrl, dirty). The menu
     // actions in TerminalWindow call these methods on the current editor via
     // the exposed `editorContainer` reference (see TerminalContainer/Tabs).
+    //
+    // RetEdit is a plain-text editor: it reads and writes the file's bytes
+    // as UTF-8 text and never interprets or produces rich-text formats.
+
+    // Assign text programmatically (file load / new file) without marking the
+    // buffer dirty.
+    function setProgrammaticText(text) {
+        editorContainer.loaded = false
+        editor.text = text
+        editorContainer.loaded = true
+    }
 
     // Update the window/tab title to reflect the current file and dirty state.
     function refreshTitle() {
@@ -97,38 +112,37 @@ Item {
         editorContainer.title = name
     }
 
-    function openFile() {
-        openDialog.open()
+    // Plain-text editor: default to .txt when the user hasn't specified an
+    // extension. The save dialog's defaultSuffix does the same where the
+    // platform honors it; this is the belt-and-braces fallback.
+    function ensureTextSuffix(fileUrl) {
+        var url = fileUrl.toString()
+        var name = url.substring(url.lastIndexOf("/") + 1)
+        if (name.indexOf(".") === -1)
+            return url + ".txt"
+        return url
     }
 
-    function newFile() {
-        if (dirty && !confirmDiscard())
+    function loadFile(url) {
+        if (!url)
             return
-        editor.text = ""
-        editorContainer.fileUrl = ""
+        var text = fileIO.read(url)
+        editorContainer.fileUrl = url
+        setProgrammaticText(text)
         editorContainer.dirty = false
-        editorContainer.loaded = false
-        editorContainer.title = "Untitled"
+        editorContainer.refreshTitle()
     }
 
-    function saveFile() {
-        if (!fileUrl) {
-            saveAsDialog.open()
+    function saveAsTo(url) {
+        if (!url)
             return
+        var target = ensureTextSuffix(url)
+        editorContainer.fileUrl = target
+        if (writeFile(editor.text)) {
+            runPending()
+        } else {
+            editorContainer.pendingAction = null
         }
-        writeFile(editor.text)
-    }
-
-    function saveFileAs() {
-        saveAsDialog.open()
-    }
-
-    // Returns true if it's safe to leave the current buffer (saving a
-    // possibly-dirty one first is the caller's job; this just asks).
-    function confirmDiscard() {
-        // The discard dialog is handled by the caller (window close / tab
-        // close). This helper exists so the check is defined in one place.
-        return true
     }
 
     function writeFile(text) {
@@ -136,8 +150,72 @@ Item {
         if (ok) {
             editorContainer.dirty = false
             editorContainer.refreshTitle()
+        } else {
+            fileErrorDialog.text = qsTr("Could not save the file:")
+            fileErrorDialog.informativeText = Utils.fileNameFromUrl(fileUrl)
+            fileErrorDialog.open()
         }
         return ok
+    }
+
+    function saveFile() {
+        if (!editorContainer.fileUrl) {
+            openSaveAsDialog()
+            return
+        }
+        if (writeFile(editor.text))
+            runPending()
+        else
+            editorContainer.pendingAction = null
+    }
+
+    function saveFileAs() {
+        openSaveAsDialog()
+    }
+
+    // The save dialog starts in the last-used folder, like the open dialog.
+    function openSaveAsDialog() {
+        if (editorContainer.lastFolder)
+            saveAsDialog.currentFolder = editorContainer.lastFolder
+        saveAsDialog.open()
+    }
+
+    // Ask before discarding unsaved changes. `action` runs immediately if the
+    // buffer is clean; otherwise it is deferred until the user answers the
+    // question (Save runs it after a successful write; Discard runs it right
+    // away; Cancel abandons it).
+    function withUnsavedGuard(action) {
+        if (!editorContainer.dirty) {
+            action()
+            return
+        }
+        editorContainer.pendingAction = action
+        unsavedDialog.open()
+    }
+
+    function runPending() {
+        if (editorContainer.pendingAction) {
+            var action = editorContainer.pendingAction
+            editorContainer.pendingAction = null
+            action()
+        }
+    }
+
+    function openFile() {
+        withUnsavedGuard(function() {
+            if (editorContainer.lastFolder)
+                openDialog.currentFolder = editorContainer.lastFolder
+            openDialog.open()
+        })
+    }
+
+    function newFile() {
+        withUnsavedGuard(function() {
+            editorContainer.fileUrl = ""
+            setProgrammaticText("")
+            editorContainer.dirty = false
+            editorContainer.refreshTitle()
+        })
     }
 
     // ---- the editor itself ----
@@ -192,6 +270,7 @@ Item {
             if (editorContainer.loaded) {
                 editorContainer.dirty = true
             }
+            editorContainer.refreshTitle()
             editorContainer.updateSources()
         }
     }
@@ -213,6 +292,9 @@ Item {
 
     Component.onCompleted: {
         appSettings.fontManager.refresh()
+        // The banner is in place; from here on any text change is a real
+        // edit and marks the buffer dirty.
+        editorContainer.loaded = true
     }
 
     // ---- capture the editor into a texture for the shaders ----
@@ -247,6 +329,53 @@ Item {
         id: menuLoader
         sourceComponent: (appSettings.isMacOS || (appSettings.showMenubar && !terminalWindow.fullscreen))
                          ? shortContextMenu : fullContextMenu
+    }
+
+    // ---- file dialogs & prompts (plain text only) ----
+    FileDialog {
+        id: openDialog
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Text Files (*.txt)"), qsTr("All Files (*)")]
+        onAccepted: {
+            editorContainer.lastFolder = currentFolder
+            editorContainer.loadFile(selectedFile)
+        }
+    }
+
+    FileDialog {
+        id: saveAsDialog
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Text Files (*.txt)"), qsTr("All Files (*)")]
+        defaultSuffix: "txt"
+        onAccepted: {
+            editorContainer.lastFolder = currentFolder
+            editorContainer.saveAsTo(selectedFile)
+        }
+    }
+
+    MessageDialog {
+        id: unsavedDialog
+        title: qsTr("Unsaved changes")
+        text: qsTr("The document has unsaved changes.")
+        informativeText: qsTr("Do you want to save changes before continuing?")
+        buttons: MessageDialog.Save | MessageDialog.Discard | MessageDialog.Cancel
+        onButtonClicked: (button) => {
+            unsavedDialog.close()
+            if (button === MessageDialog.Save)
+                editorContainer.saveFile()
+            else if (button === MessageDialog.Discard)
+                editorContainer.runPending()
+            else
+                editorContainer.pendingAction = null
+        }
+    }
+
+    MessageDialog {
+        id: fileErrorDialog
+        title: qsTr("File error")
+        text: qsTr("The file could not be accessed.")
+        buttons: MessageDialog.Ok
+        onButtonClicked: fileErrorDialog.close()
     }
 
     // ---- burn-in (phosphor ghosting) buffer ----

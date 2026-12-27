@@ -53,6 +53,15 @@ ShaderTerminal {
         terminal.mainTerminal.forceActiveFocus()
     }
 
+    property alias editor: terminal.mainTerminal
+
+    // File operations (forwarded to the embedded editor; see
+    // PreprocessedTerminal.qml for the implementation).
+    function openFile() { return terminal.openFile() }
+    function newFile() { return terminal.newFile() }
+    function saveFile() { return terminal.saveFile() }
+    function saveFileAs() { return terminal.saveFileAs() }
+
     //  EFFECTS  ////////////////////////////////////////////////////////////////
     Loader {
         id: bloomEffectLoader

@@ -53,6 +53,11 @@ Item {
         tabBar.currentIndex = Math.min(tabBar.currentIndex, tabsModel.count - 1)
     }
 
+    // The currently visible container (for window-level actions like Open/Save).
+    function currentContainer() {
+        return stack.itemAt(currentIndex)
+    }
+
     ListModel {
         id: tabsModel
     }
