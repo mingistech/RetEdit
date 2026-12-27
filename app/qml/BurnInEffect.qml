@@ -75,9 +75,9 @@ Loader {
             visible: false
 
             Connections {
-                target: kterminal
+                target: editor
 
-                onImagePainted: {
+                function onTextChanged() {
                     completelyUpdate()
                 }
             }
@@ -112,7 +112,7 @@ Loader {
 
             property real time: timeManager.time
 
-            property variant txt_source: kterminalSource
+            property variant txt_source: editorSource
             property variant burnInSource: burnInEffectSource
             property real burnInTime: burnInFadeTime
             property real burnInLastUpdate: burnInEffect.lastUpdate

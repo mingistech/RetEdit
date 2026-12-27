@@ -229,6 +229,14 @@ void FontManager::populateBundledFonts()
         true,
         "UNSCII_16_SCALED");
     addBundledFont(
+        "GREYBEARD_12_SCALED",
+        "Greybeard 12px",
+        ":/fonts/greybeard/Greybeard-12px.ttf",
+        1.0,
+        12,
+        true,
+        "UNSCII_8_SCALED");
+    addBundledFont(
         "COMMODORE_PET_SCALED",
         "Commodore PET",
         ":/fonts/pet-me/PetMe.ttf",
@@ -283,6 +291,14 @@ void FontManager::populateBundledFonts()
         true,
         "UNSCII_8_SCALED");
     addBundledFont(
+        "APPLE_II_PRNUMBER3_SCALED",
+        "Apple II PRNumber 3",
+        ":/fonts/apple2/PRNumber3.ttf",
+        0.5,
+        8,
+        true,
+        "UNSCII_8_SCALED");
+    addBundledFont(
         "ATARI_400_SCALED",
         "Atari 400-800",
         ":/fonts/atari-400-800/AtariClassic-Regular.ttf",
@@ -314,6 +330,14 @@ void FontManager::populateBundledFonts()
         16,
         true,
         "UNSCII_16_SCALED");
+    addBundledFont(
+        "IBM_VGA_8",
+        "IBM VGA 8",
+        ":/fonts/oldschool-pc-fonts/PxPlus_IBM_VGA8.ttf",
+        1.0,
+        8,
+        true,
+        "UNSCII_8_SCALED");
 
     addBundledFont(
         "TERMINESS",
@@ -481,6 +505,14 @@ void FontManager::updateComputedFont()
     const qreal lineSpacingFactor = m_lineSpacing;
 
     const int lineSpacing = qRound(targetPixelHeight * lineSpacingFactor);
+    // Upstream behavior (kept verbatim): low-resolution (bitmap) fonts are
+    // emitted at their constant native design size. The on-screen size of a
+    // bitmap theme is NOT controlled here — it is governed by the screenScaling
+    // factor below, which shrinks the virtual text grid by exactly the ratio
+    // needed so the native-size glyphs are upscaled to the target line height
+    // when the texture is stretched to fill the window. Multiplying by
+    // fontScaling here would diverge from upstream and make bitmap themes render
+    // larger than non-bitmap themes at the same slider position.
     const int pixelSize = font->lowResolutionFont
         ? font->pixelSize
         : static_cast<int>(targetPixelHeight);

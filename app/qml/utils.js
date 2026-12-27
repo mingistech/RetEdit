@@ -19,6 +19,21 @@
 *******************************************************************************/
 
 .pragma library
+// Extract a human-readable file name from a file:// URL (last path segment,
+// percent-decoded). Used for the editor's window/tab title.
+function fileNameFromUrl(url) {
+    if (!url)
+        return "";
+    var str = url.toString();
+    var slash = str.lastIndexOf("/");
+    var name = slash >= 0 ? str.substring(slash + 1) : str;
+    try {
+        return decodeURIComponent(name);
+    } catch (e) {
+        return name;
+    }
+}
+
 function clamp(x, min, max) {
     if (x <= min)
         return min;
@@ -60,6 +75,23 @@ function scaleColor(c1, value) {
 function smoothstep(min, max, value) {
     let x = Math.max(0, Math.min(1, (value - min) / (max - min)));
     return x * x * (3 - 2 * x);
+}
+
+/* Maps the Bloom slider value (raw 0-1 percentage, as stored in settings and
+ * profiles) to the bloom intensity uniform fed to the shaders.
+ *
+ * The slider's visible range stays 0-100%, but the underlying intensity is
+ * remapped linearly over the whole slider range:
+ *
+ *   slider   0% -> intensity 0       (no bloom)
+ *   slider  60% -> intensity 2.5    (what the old 100% slider produced)
+ *   slider 100% -> intensity ~4.17  (166.7% of the old maximum)
+ *
+ * i.e. intensity = slider * (2.5 / 0.6). The mapping is smooth and
+ * continuous across the entire range — no jump or clamp at 60%.
+ */
+function bloomIntensity(sliderValue) {
+    return sliderValue * (2.5 / 0.6);
 }
 
 function strToColor(s){

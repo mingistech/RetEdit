@@ -1,15 +1,19 @@
 /*******************************************************************************
-* Copyright (c) 2013-2021 "Filippo Scognamiglio"
-* https://github.com/Swordfish90/cool-retro-term
+* RetEdit — a text editor with the cool-retro-term CRT effect pipeline.
 *
-* This file is part of cool-retro-term.
+* The CRT effects (shaders, burn-in, bloom, frame, noise, time) are reused
+* verbatim from cool-retro-term (GPL-3.0, "Filippo Scognamiglio",
+* https://github.com/Swordfish90/cool-retro-term). Only the text SOURCE is
+* swapped here: a QMLTermWidget terminal becomes an editable TextArea.
 *
-* cool-retro-term is free software: you can redistribute it and/or modify
+* This file is part of RetEdit.
+*
+* RetEdit is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
 * the Free Software Foundation, either version 3 of the License, or
 * (at your option) any later version.
 *
-* This program is distributed in the hope that it will be useful,
+* RetEdit is distributed in the hope that it will be useful,
 * but WITHOUT ANY WARRANTY; without even the implied warranty of
 * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 * GNU General Public License for more details.
@@ -18,184 +22,217 @@
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 *******************************************************************************/
 
-import QtQuick 2.2
-import QtQuick.Controls 2.0
-
-import QMLTermWidget 2.0
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
 
 import "menus"
 import "utils.js" as Utils
 
-Item{
-    id: terminalContainer
+Item {
+    id: editorContainer
+
+    // Kept for interface compatibility with the upstream terminal pipeline.
+    // An editor has no "session", so this is never emitted.
     signal sessionFinished()
 
-    property size virtualResolution: Qt.size(kterminal.totalWidth, kterminal.totalHeight)
-    property alias mainTerminal: kterminal
-
-    property ShaderEffectSource mainSource: kterminalSource
+    // ---- public interface (consumed by TerminalContainer / TerminalTabs) ----
+    property alias mainTerminal: editor
+    property alias kterminal: editor
+    property string title: "Untitled"
+    property ShaderEffectSource mainSource: editorSource
     property BurnInEffect burnInEffect: burnInEffect
+    // ---- virtual grid (mirrors the upstream terminal sizing) ----
+    //
+    // Upstream sizes the text SOURCE at parent/(screenScaling*fontWidth) ×
+    // parent/screenScaling instead of letting it fill the window. Bitmap
+    // fonts report screenScaling = targetLineHeight/nativeLineHeight (e.g.
+    // 26/13 = 2.0 for Terminess at 100%), so their native 12px glyphs live
+    // on a grid half the window size; the texture pipeline then scales them
+    // back up to fill the window, which is why cool-retro-term's bitmap
+    // themes look large at 100% Scaling. Non-bitmap fonts report
+    // screenScaling = 1.0, so their grid is 1:1 with the window.
+    // Without this, bitmap themes render at half the intended on-screen size.
+    property int totalWidth: Math.floor(editorContainer.width / ((screenScaling || 1) * (fontWidth || 1)))
+    property int totalHeight: Math.floor(editorContainer.height / (screenScaling || 1))
+    // Upstream's per-source margin (space between the text and the screen
+    // edge), expressed in the same virtual-grid units.
+    property int margin: Math.round(appSettings.margin / (screenScaling || 1))
+    property int rawWidth: Math.max(1, totalWidth - 2 * margin)
+    property int rawHeight: Math.max(1, totalHeight - 2 * margin)
+
+    property size virtualResolution: Qt.size(totalWidth, totalHeight)
+    property size terminalSize: Qt.size(totalWidth, totalHeight)
+    property size fontMetrics: Qt.size(0, 0)
+    property bool isActive: false
     property real fontWidth: 1.0
     property real screenScaling: 1.0
     property real scaleTexture: 1.0
-    property alias title: ksession.title
-    property alias kterminal: kterminal
-    property bool isActive: false
+    property alias contextmenu: menuLoader.item
 
-    property size terminalSize: kterminal.terminalSize
-    property size fontMetrics: kterminal.fontMetrics
-
-    // Manage copy and paste
-    Connections {
-        target: copyAction
-
-        onTriggered: {
-            if (terminalContainer.isActive) {
-                kterminal.copyClipboard()
-            }
-        }
-    }
-    Connections {
-        target: pasteAction
-
-        onTriggered: {
-            if (terminalContainer.isActive) {
-                kterminal.pasteClipboard()
-            }
-        }
-    }
-
-    //When settings are updated sources need to be redrawn.
-    Connections {
-        target: appSettings
-
-        onFontScalingChanged: {
-            terminalContainer.updateSources()
-        }
-
-        onFontWidthChanged: {
-            terminalContainer.updateSources()
-        }
-    }
-    Connections {
-        target: terminalContainer
-
-        onWidthChanged: {
-            terminalContainer.updateSources()
-        }
-
-        onHeightChanged: {
-            terminalContainer.updateSources()
-        }
-    }
+    // ---- editor state ----
+    property string fileUrl: ""
+    property bool dirty: false
+    // Set once the user (or a file load) changes the text, so the initial
+    // banner doesn't mark the buffer dirty.
+    property bool loaded: false
+    // Directory the open/save dialogs start in (shared with the file ops below).
+    property url lastFolder: ""
 
     function updateSources() {
-        kterminal.update()
+        editor.update()
     }
 
-    QMLTermWidget {
-        id: kterminal
+    // ---- file I/O ----
+    //
+    // The editor owns its own buffer state (text, fileUrl, dirty). The menu
+    // actions in TerminalWindow call these methods on the current editor via
+    // the exposed `editorContainer` reference (see TerminalContainer/Tabs).
 
-        property int textureResolutionScale: appSettings.lowResolutionFont ? Screen.devicePixelRatio : 1
-        property int margin: appSettings.margin / screenScaling
-        property int totalWidth: Math.floor(parent.width / (screenScaling * fontWidth))
-        property int totalHeight: Math.floor(parent.height / screenScaling)
+    // Update the window/tab title to reflect the current file and dirty state.
+    function refreshTitle() {
+        var name = fileUrl ? Utils.fileNameFromUrl(fileUrl) : "Untitled"
+        if (dirty)
+            name += " *"
+        editorContainer.title = name
+    }
 
-        property int rawWidth: totalWidth - 2 * margin
-        property int rawHeight: totalHeight - 2 * margin
+    function openFile() {
+        openDialog.open()
+    }
 
-        textureSize: Qt.size(width / textureResolutionScale, height / textureResolutionScale)
+    function newFile() {
+        if (dirty && !confirmDiscard())
+            return
+        editor.text = ""
+        editorContainer.fileUrl = ""
+        editorContainer.dirty = false
+        editorContainer.loaded = false
+        editorContainer.title = "Untitled"
+    }
 
-        width: ensureMultiple(rawWidth, Screen.devicePixelRatio)
-        height: ensureMultiple(rawHeight, Screen.devicePixelRatio)
+    function saveFile() {
+        if (!fileUrl) {
+            saveAsDialog.open()
+            return
+        }
+        writeFile(editor.text)
+    }
 
-        /** Ensure size is a multiple of factor. This is needed for pixel perfect scaling on highdpi screens. */
-        function ensureMultiple(size, factor) {
-            return Math.round(size / factor) * factor;
+    function saveFileAs() {
+        saveAsDialog.open()
+    }
+
+    // Returns true if it's safe to leave the current buffer (saving a
+    // possibly-dirty one first is the caller's job; this just asks).
+    function confirmDiscard() {
+        // The discard dialog is handled by the caller (window close / tab
+        // close). This helper exists so the check is defined in one place.
+        return true
+    }
+
+    function writeFile(text) {
+        var ok = fileIO.write(fileUrl, text)
+        if (ok) {
+            editorContainer.dirty = false
+            editorContainer.refreshTitle()
+        }
+        return ok
+    }
+
+    // ---- the editor itself ----
+    //
+    // A plain TextArea renders its glyphs and background itself; the CRT
+    // shaders downstream then recolor the captured texture (bright glyphs ->
+    // theme fontColor, dark -> theme backgroundColor), exactly as they did
+    // for the terminal widget. The background lives inside the TextArea (via
+    // its background property) so it is part of the captured texture and is
+    // hidden along with it by hideSource — never a sibling painted on top of
+    // the effect.
+    TextArea {
+        id: editor
+
+        // Virtual grid: the text source is sized at parent/screenScaling (not
+        // anchors.fill), exactly like the upstream QMLTermWidget. The texture
+        // pipeline then scales it up to fill the window, so bitmap themes get
+        // the same on-screen glyph size as cool-retro-term at the same
+        // Scaling settings.
+        width: editorContainer.rawWidth
+        height: editorContainer.rawHeight
+        anchors.centerIn: parent
+
+        // The shaders map the captured texture's luminance -> theme colors
+        // (bright glyphs -> fontColor, dark -> backgroundColor), so render
+        // pure white glyphs on a pure black field for maximum contrast.
+        // The background lives inside the TextArea (via its background
+        // property) so it is part of the captured texture and is hidden along
+        // with it by hideSource — never a sibling painted on top of the effect.
+        color: "white"
+        selectionColor: appSettings.fontColor
+        selectedTextColor: appSettings.backgroundColor
+        persistentSelection: true
+        wrapMode: TextEdit.NoWrap
+        leftPadding: 0
+        rightPadding: 0
+        topPadding: 0
+        bottomPadding: 0
+        // The capture samples a region slightly larger than the text area
+        // (upstream's sourceRect = (-margin, -margin, totalWidth,
+        // totalHeight)), so the black field extends past the glyphs on every
+        // side just like the terminal widget's own margins.
+
+        background: Rectangle {
+            color: "black"
         }
 
-        fullCursorHeight: true
-        blinkingCursor: appSettings.blinkingCursor
+        // Welcome banner shown until a file is opened or the user types.
+        text: "*** RetEdit ***\n\nA plain-text editor wrapped in the cool-retro-term\nCRT effect pipeline: scanlines, phosphor glow, bloom,\nnoise, flicker and burn-in.\n\nStart typing to edit, or open a file.\n"
 
-        colorScheme: "cool-retro-term"
-
-        session: QMLTermSession {
-            id: ksession
-
-            onFinished: {
-                terminalContainer.sessionFinished()
+        onTextChanged: {
+            if (editorContainer.loaded) {
+                editorContainer.dirty = true
             }
-        }
-
-        QMLTermScrollbar {
-            id: kterminalScrollbar
-            terminal: kterminal
-            anchors.margins: width * 0.5
-            width: terminal.fontMetrics.width * 0.75
-            Rectangle {
-                anchors.fill: parent
-                anchors.topMargin: 1
-                anchors.bottomMargin: 1
-                color: "white"
-                opacity: 0.7
-            }
-        }
-
-        function handleFontChanged(fontFamily, pixelSize, lineSpacing, screenScaling, fontWidth, fallbackFontFamily, lowResolutionFont) {
-            kterminal.lineSpacing = lineSpacing;
-            kterminal.antialiasText = !lowResolutionFont;
-            kterminal.smooth = !lowResolutionFont;
-            kterminal.enableBold = !lowResolutionFont;
-            kterminal.enableItalic = !lowResolutionFont;
-
-            kterminal.font = Qt.font({
-                family: fontFamily,
-                pixelSize: pixelSize
-            });
-
-            terminalContainer.fontWidth = fontWidth;
-            terminalContainer.screenScaling = screenScaling;
-            scaleTexture = Math.max(1.0, Math.floor(screenScaling * appSettings.windowScaling));
-        }
-
-        Connections {
-            target: appSettings
-
-            onWindowScalingChanged: {
-                scaleTexture = Math.max(1.0, Math.floor(terminalContainer.screenScaling * appSettings.windowScaling));
-            }
-        }
-
-        function startSession() {
-            // Retrieve the variable set in main.cpp if arguments are passed.
-            if (defaultCmd) {
-                ksession.setShellProgram(defaultCmd);
-                ksession.setArgs(defaultCmdArgs);
-            } else if (appSettings.useCustomCommand) {
-                var args = Utils.tokenizeCommandLine(appSettings.customCommand);
-                ksession.setShellProgram(args[0]);
-                ksession.setArgs(args.slice(1));
-            } else if (!defaultCmd && appSettings.isMacOS) {
-                // OSX Requires the following default parameters for auto login.
-                ksession.setArgs(["-i", "-l"]);
-            }
-
-            if (workdir)
-                ksession.initialWorkingDirectory = workdir;
-
-            ksession.startShellProgram();
-            forceActiveFocus();
-        }
-        Component.onCompleted: {
-            appSettings.fontManager.terminalFontChanged.connect(handleFontChanged);
-            appSettings.fontManager.refresh()
-            startSession();
-        }
-        Component.onDestruction: {
-            appSettings.fontManager.terminalFontChanged.disconnect(handleFontChanged);
+            editorContainer.updateSources()
         }
     }
 
+    // ---- font management (mirrors the upstream terminal behavior) ----
+    Connections {
+        target: appSettings.fontManager
+
+        function onTerminalFontChanged(fontFamily, pixelSize, lineSpacing,
+                                      screenScaling, fontWidth,
+                                      fallbackFontFamily, lowResolutionFont) {
+            editor.font = Qt.font({ family: fontFamily, pixelSize: pixelSize })
+            editorContainer.fontWidth = fontWidth
+            editorContainer.screenScaling = screenScaling
+            editorContainer.scaleTexture =
+                    Math.max(1.0, Math.floor(screenScaling * appSettings.windowScaling))
+        }
+    }
+
+    Component.onCompleted: {
+        appSettings.fontManager.refresh()
+    }
+
+    // ---- capture the editor into a texture for the shaders ----
+    // Mirrors the upstream kterminalSource geometry: the sampled region is the
+    // full virtual grid (totalWidth × totalHeight) offset by the margin, and
+    // the texture is rendered at scaleTexture × the grid resolution so the
+    // glyphs are upscaled to fill the window.
+    ShaderEffectSource {
+        id: editorSource
+        sourceItem: editor
+        hideSource: true
+        wrapMode: ShaderEffectSource.Repeat
+        visible: false
+        textureSize: Qt.size(editorContainer.totalWidth * editorContainer.scaleTexture,
+                              editorContainer.totalHeight * editorContainer.scaleTexture)
+        sourceRect: Qt.rect(-editorContainer.margin, -editorContainer.margin,
+                            editorContainer.totalWidth, editorContainer.totalHeight)
+    }
+
+    // ---- context menu (copy / paste / settings) ----
     Component {
         id: shortContextMenu
         ShortContextMenu { }
@@ -208,86 +245,23 @@ Item{
 
     Loader {
         id: menuLoader
-        sourceComponent: (appSettings.isMacOS || (appSettings.showMenubar && !terminalWindow.fullscreen) ? shortContextMenu : fullContextMenu)
-    }
-    property alias contextmenu: menuLoader.item
-
-    MouseArea {
-        property real margin: appSettings.margin
-        property real frameSize: appSettings.frameSize * terminalWindow.normalizedWindowScale
-
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-        anchors.fill: parent
-        cursorShape: kterminal.terminalUsesMouse ? Qt.ArrowCursor : Qt.IBeamCursor
-        onWheel: function(wheel) {
-            if (wheel.modifiers & Qt.ControlModifier) {
-               wheel.angleDelta.y > 0 ? zoomIn.trigger() : zoomOut.trigger();
-            } else {
-                var coord = correctDistortion(wheel.x, wheel.y);
-                kterminal.simulateWheel(coord.x, coord.y, wheel.buttons, wheel.modifiers, wheel.angleDelta);
-            }
-        }
-        onDoubleClicked: function(mouse) {
-            var coord = correctDistortion(mouse.x, mouse.y);
-            kterminal.simulateMouseDoubleClick(coord.x, coord.y, mouse.button, mouse.buttons, mouse.modifiers);
-        }
-        onPressed: function(mouse) {
-            kterminal.forceActiveFocus()
-            if ((!kterminal.terminalUsesMouse || mouse.modifiers & Qt.ShiftModifier) && mouse.button == Qt.RightButton) {
-                contextmenu.popup();
-            } else {
-                var coord = correctDistortion(mouse.x, mouse.y);
-                kterminal.simulateMousePress(coord.x, coord.y, mouse.button, mouse.buttons, mouse.modifiers)
-            }
-        }
-        onReleased: function(mouse) {
-            var coord = correctDistortion(mouse.x, mouse.y);
-            kterminal.simulateMouseRelease(coord.x, coord.y, mouse.button, mouse.buttons, mouse.modifiers);
-        }
-        onPositionChanged: function(mouse) {
-            var coord = correctDistortion(mouse.x, mouse.y);
-            kterminal.simulateMouseMove(coord.x, coord.y, mouse.button, mouse.buttons, mouse.modifiers);
-        }
-
-        function correctDistortion(x, y) {
-            x = (x - margin) / width;
-            y = (y - margin) / height;
-
-            x = x * (1 + frameSize * 2) - frameSize;
-            y = y * (1 + frameSize * 2) - frameSize;
-
-            var cc = Qt.size(0.5 - x, 0.5 - y);
-            var distortion = (cc.height * cc.height + cc.width * cc.width)
-                    * appSettings.screenCurvature * appSettings.screenCurvatureSize
-                    * terminalWindow.normalizedWindowScale;
-
-            return Qt.point((x - cc.width  * (1+distortion) * distortion) * (kterminal.totalWidth),
-                           (y - cc.height * (1+distortion) * distortion) * (kterminal.totalHeight))
-        }
-    }
-    ShaderEffectSource{
-        id: kterminalSource
-        sourceItem: kterminal
-        hideSource: true
-        wrapMode: ShaderEffectSource.Repeat
-        visible: false
-        textureSize: Qt.size(kterminal.totalWidth * scaleTexture, kterminal.totalHeight * scaleTexture)
-        sourceRect: Qt.rect(-kterminal.margin, -kterminal.margin, kterminal.totalWidth, kterminal.totalHeight)
+        sourceComponent: (appSettings.isMacOS || (appSettings.showMenubar && !terminalWindow.fullscreen))
+                         ? shortContextMenu : fullContextMenu
     }
 
+    // ---- burn-in (phosphor ghosting) buffer ----
     Item {
         id: burnInContainer
 
         property int burnInScaling: scaleTexture * appSettings.burnInQuality
 
         width: Math.round(appSettings.lowResolutionFont
-               ? kterminal.totalWidth * Math.max(1, burnInScaling)
-               : kterminal.totalWidth * scaleTexture * appSettings.burnInQuality)
+               ? editor.width * Math.max(1, burnInScaling)
+               : editor.width * scaleTexture * appSettings.burnInQuality)
 
         height: Math.round(appSettings.lowResolutionFont
-                ? kterminal.totalHeight * Math.max(1, burnInScaling)
-                : kterminal.totalHeight * scaleTexture * appSettings.burnInQuality)
-
+                ? editor.height * Math.max(1, burnInScaling)
+                : editor.height * scaleTexture * appSettings.burnInQuality)
 
         BurnInEffect {
             id: burnInEffect

@@ -109,7 +109,7 @@ Item {
 
         property real frameSize: parent.frameSize
         property real frameShininess: appSettings.frameShininess
-        property real bloom: parent.bloomSource ? appSettings.bloom * 2.5 : 0
+        property real bloom: parent.bloomSource ? Utils.bloomIntensity(appSettings.bloom) : 0
 
         anchors.fill: parent
         blending: false
@@ -170,7 +170,7 @@ Item {
 
         property color fontColor: parent.fontColor
         property color backgroundColor: parent.backgroundColor
-        property real bloom: bloomSource ? appSettings.bloom * 2.5 : 0
+        property real bloom: bloomSource ? Utils.bloomIntensity(appSettings.bloom) : 0
 
         property real screenCurvature: parent.screenCurvature
 
