@@ -942,6 +942,26 @@ what's next.)*
   `RetEdit.icon/Assets/retedit1024.png`; output replaces `app/icons/
   retedit.icns`, the sized `retedit.png` files, and `app/icons/
   retedit1024.png` master. Rebuilt; bundle Resources icns verified.
+- **2026-12-28** — Pushed to GitHub. New remote
+  `https://github.com/mingistech/RetEdit.git` (origin/main). Rebrand commit
+  (retedit icons, native window styling, find/replace bar) landed before the
+  first push; `.DS_Store` and generated `main.moc` gitignored. Also added a
+  top-level `README.md` (description, features, Qt6/qmake build steps,
+  GPL-3.0 cool-retro-term attribution) and pushed it.
+- **2026-12-28** — First release v0.1.0, notarized and published.
+  `macdeployqt` bundle; gotchas: (a) macdeployqt failed to rewrite `@rpath/
+  QtSvg` refs in `libqsvgicon.dylib`/`libqsvg.dylib` — fixed with
+  `install_name_tool -change` to `@executable_path/../Frameworks/...`;
+  (b) first notarytool submission **Invalid** — main executable lacked
+  hardened runtime and some helper dylibs (libpcre2, libbrotlidec) were
+  unsigned; fixed by re-signing every nested dylib/framework/plugin with
+  Developer ID (`A8BNP8EEKC`) + `--options runtime --timestamp`, second
+  submission **Accepted** (keychain profile `ReelPrompt`), then stapled
+  (Gatekeeper: Notarized Developer ID). Info.plist set to
+  `com.mingistech.retedit` / 0.1.0 (build 1). Released `RetEdit-0.1.0.zip`
+  (67 MB) via `gh release create v0.1.0`; tag v0.1.0 -> 7a72c1d; release
+  zips gitignored. Note: `make -B` regenerates `.qsb` files with new
+  timestamps — revert those diffs, they're non-deterministic artifacts.
 
 ## 10. User-reported issue tracker
 
@@ -988,13 +1008,3 @@ new entry whenever the user reports a problem and it gets fixed; cross-ref the
     `withUnsavedGuard` (dirty alias + guard forwarders on TerminalContainer).
 19. "Don't Save" left the window open — pending action re-entered the guard;
     it now calls `appRoot.closeWindow()` directly.
-20. **2026-12-28 — Pushed to GitHub.** New remote
-    `https://github.com/mingistech/RetEdit.git` (origin/main). Rebrand
-    commit (retedit icons, native window styling, find/replace bar) landed
-    before first push; `.DS_Store` and generated `main.moc` gitignored.
-21. **2026-12-28 — First release v0.1.0 (notarized).** Built with
-    macdeployqt; had to install_name_tool-fix two SVG plugin QtSvg refs and
-    re-sign ALL nested dylibs with Developer ID + hardened runtime (first
-    notarytool pass was Invalid: missing runtime + unsigned helper dylibs).
-    Info.plist: com.mingistech.retedit, 0.1.0. Stapled; released via gh CLI
-    (zip: RetEdit-0.1.0.zip; tag v0.1.0 -> 7a72c1d).
