@@ -29,6 +29,12 @@ Menu {
         action: pasteAction
     }
     MenuItem {
+        action: findAction
+    }
+    MenuItem {
+        action: replaceAction
+    }
+    MenuItem {
         action: showsettingsAction
     }
 

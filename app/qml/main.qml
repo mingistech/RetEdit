@@ -25,7 +25,20 @@ QtObject {
     id: appRoot
 
     property ApplicationSettings appSettings: ApplicationSettings {
-        onInitializedSettings: appRoot.createWindow()
+        onInitializedSettings: appRoot.createWindow(appRoot.startupFile())
+    }
+
+    // First non-flag command-line argument that exists on disk (main.cpp
+    // advertises `[file] Open the given file for editing`).
+    function startupFile() {
+        var args = Qt.application.arguments
+        for (var i = 1; i < args.length; i++) {
+            if (args[i].charAt(0) === "-")
+                continue
+            if (fileIO.exists(args[i]))
+                return "file://" + args[i]
+        }
+        return ""
     }
 
     property TimeManager timeManager: TimeManager {
@@ -46,14 +59,21 @@ QtObject {
 
     property ListModel windowsModel: ListModel { }
 
-    function createWindow() {
-        var window = windowComponent.createObject(null)
+    function createWindow(fileUrl) {
+        var window = windowComponent.createObject(null,
+                fileUrl ? { initialFile: fileUrl } : undefined)
         if (!window)
             return
 
         windowsModel.append({ window: window })
         window.show()
         window.requestActivate()
+    }
+
+    // Open a file in its own window (File > Open), so multiple files can be
+    // edited side by side instead of replacing the current buffer.
+    function openFileInNewWindow(fileUrl) {
+        createWindow(fileUrl)
     }
 
     function closeWindow(window) {

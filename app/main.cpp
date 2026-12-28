@@ -44,6 +44,19 @@
 
 #if defined(Q_OS_MAC)
 #include <CoreFoundation/CoreFoundation.h>
+#include <QWindow>
+extern "C" void retditEnableTransparentTitlebar(void *nsview);
+
+class MacTitlebarHelper : public QObject
+{
+    Q_OBJECT
+public:
+    Q_INVOKABLE void apply(QWindow *w)
+    {
+        if (w)
+            retditEnableTransparentTitlebar(reinterpret_cast<void*>(w->winId()));
+    }
+};
 #endif
 
 int main(int argc, char *argv[])
@@ -97,13 +110,20 @@ int main(int argc, char *argv[])
     qmlRegisterUncreatableType<FontListModel>("CoolRetroTerm", 1, 0, "FontListModel", "FontListModel is created by FontManager");
 
 #if !defined(Q_OS_MAC)
-    app.setWindowIcon(QIcon::fromTheme("retedit", QIcon(":../icons/32x32/cool-retro-term.png")));
+    app.setWindowIcon(QIcon::fromTheme("retedit", QIcon(":../icons/32x32/retedit.png")));
 #else
-    app.setWindowIcon(QIcon(":../icons/32x32/cool-retro-term.png"));
+    app.setWindowIcon(QIcon(":../icons/32x32/retedit.png"));
 #endif
 
     engine.rootContext()->setContextProperty("appVersion", appVersion);
     engine.rootContext()->setContextProperty("fileIO", &fileIO);
+#if defined(Q_OS_MAC)
+    // Exposed so TerminalWindow can apply the transparent-titlebar style to
+    // itself on creation (windows are made dynamically, C++ can't see them
+    // from rootObjects). See macwindowstyle.mm.
+    MacTitlebarHelper macTitlebarHelper;
+    engine.rootContext()->setContextProperty("macTitlebarHelper", &macTitlebarHelper);
+#endif
 
     engine.load(QUrl(QStringLiteral("qrc:/main.qml")));
 
@@ -117,3 +137,7 @@ int main(int argc, char *argv[])
 
     return app.exec();
 }
+
+#if defined(Q_OS_MAC)
+#include "main.moc"
+#endif

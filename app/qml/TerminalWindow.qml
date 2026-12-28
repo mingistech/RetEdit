@@ -29,20 +29,54 @@ ApplicationWindow {
     width: 1024
     height: 768
 
-    // Show the window once it is ready.
+    // File to load at startup (set via createWindow(fileUrl) from File > Open).
+    property url initialFile: ""
+
+    // Show the window once it is ready, then apply the transparent
+    // titlebar style (native helper, see macwindowstyle.mm).
     Component.onCompleted: {
         visible = true
+        if (typeof macTitlebarHelper !== "undefined")
+            macTitlebarHelper.apply(this)
+        // initialFile is consumed by TerminalContainer's onCompleted: the
+        // StackLayout/Repeater creates tab delegates asynchronously, so no
+        // container exists yet here.
     }
+
+    // Since Qt 6.9, ApplicationWindow auto-pads its content item by the
+    // window safe-area insets; on macOS with FullSizeContentView that is the
+    // titlebar inset (~32px), which shows as a grey strip at the top of this
+    // transparent window. Override the auto padding so the CRT fills to the
+    // very top edge; the text itself is inset below the window controls by
+    // the editor's topPadding (see PreprocessedTerminal.qml).
+    topPadding: 0
+    leftPadding: 0
+    rightPadding: 0
+    bottomPadding: 0
 
     minimumWidth: 320
     minimumHeight: 240
+
+    // ExpandedClientAreaHint makes Qt lay the content view out across the
+    // FULL window including behind the (transparent) titlebar, keeping the
+    // traffic-light buttons floating over the CRT. Set via window flags so
+    // Qt itself owns NSWindowStyleMaskFullSizeContentView — setting the
+    // styleMask from native code gets dropped when Qt recomputes flags.
+    flags: Qt.Window | Qt.ExpandedClientAreaHint
 
     visible: false
 
     property bool fullscreen: false
     onFullscreenChanged: visibility = (fullscreen ? Window.FullScreen : Window.Windowed)
 
-    menuBar: WindowMenu { }
+    // Only assign the menu bar when it is actually shown, so a hidden menu
+    // bar never reserves space (visible:false alone does not).
+    Loader {
+        id: menuBarLoader
+        active: appSettings.isMacOS || appSettings.showMenubar
+        sourceComponent: WindowMenu { }
+    }
+    menuBar: menuBarLoader.item
 
     property real normalizedWindowScale: 1024 / ((0.5 * width + 0.5 * height))
 
@@ -174,6 +208,42 @@ ApplicationWindow {
         onTriggered: appSettings.decrementScaling()
     }
     Action {
+        id: findAction
+        text: qsTr("Find...")
+        shortcut: appSettings.isMacOS ? "Meta+F" : "Ctrl+F"
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.showFind(false)
+        }
+    }
+    Action {
+        id: findNextAction
+        text: qsTr("Find Next")
+        shortcut: StandardKey.FindNext
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.findNext()
+        }
+    }
+    Action {
+        id: findPrevAction
+        text: qsTr("Find Previous")
+        shortcut: StandardKey.FindPrevious
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.findPrev()
+        }
+    }
+    Action {
+        id: replaceAction
+        text: qsTr("Replace...")
+        shortcut: appSettings.isMacOS ? "Meta+R" : "Ctrl+H"
+        onTriggered: {
+            var c = terminalTabs.currentContainer()
+            if (c) c.showFind(true)
+        }
+    }
+    Action {
         id: showAboutAction
         text: qsTr("About")
         onTriggered: {
@@ -253,6 +323,20 @@ ApplicationWindow {
         }
     }
     onClosing: {
+        // Unsaved-changes guard: route close through the current editor's
+        // guard so Save/Discard/Cancel is offered before the window goes
+        // away (covers Cmd+W, the red close button, Cmd+Q, and closing the
+        // last tab).
+        var c = terminalTabs.currentContainer()
+        if (c && c.dirty) {
+            close.accepted = false
+            // On Save/Discard the pending action must NOT call close() again:
+            // dirty is still set (Discard doesn't clear it), so onClosing would
+            // re-enter the guard and the window would stay open. closeWindow()
+            // is the post-guard close path, same as the fall-through below.
+            c.withUnsavedGuard(function() { appRoot.closeWindow(terminalWindow) })
+            return
+        }
         appRoot.closeWindow(terminalWindow)
     }
 }

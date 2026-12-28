@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QHash>
 #include <QSet>
+#include <QFont>
 
 #include "fontlistmodel.h"
 
@@ -26,6 +27,14 @@ public:
     explicit FontManager(QObject *parent = nullptr);
 
     Q_INVOKABLE void refresh();
+
+    // Builds the QFont used by the text editor. For low-resolution (bitmap)
+    // fonts it disables antialiasing and requests full hinting, mirroring
+    // qtermwidget's TerminalDisplay so glyphs snap to the pixel grid and look
+    // like the classic terminal bitmap (QFont::NoAntialias + PreferFullHinting).
+    Q_INVOKABLE QFont makeTerminalFont(const QString &family,
+                                       int pixelSize,
+                                       bool lowResolution) const;
 
     FontListModel *fontList();
     FontListModel *filteredFontList();

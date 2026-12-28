@@ -113,6 +113,10 @@ Item {
 
         anchors.fill: parent
         blending: false
+        // Paint above the terminal subtree (clipper must be interactive but
+        // invisible under this opaque output; lowering terminal z did not
+        // reorder reliably, raising this does).
+        z: 1
 
         Image {
             id: noiseTexture

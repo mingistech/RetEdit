@@ -22,6 +22,8 @@ import QtQuick.Controls 2.3
 
 MenuBar {
     id: defaultMenuBar
+    // On macOS the MenuBar merges into the native system menu bar, so it must
+    // stay visible there. Elsewhere it is driven purely by the user setting.
     visible: appSettings.isMacOS || appSettings.showMenubar
 
     Menu {
@@ -46,6 +48,11 @@ MenuBar {
         MenuItem { action: pasteAction }
         MenuSeparator {}
         MenuItem { action: selectAllAction }
+        MenuSeparator {}
+        MenuItem { action: findAction }
+        MenuItem { action: findNextAction }
+        MenuItem { action: findPrevAction }
+        MenuItem { action: replaceAction }
         MenuSeparator {}
         MenuItem { action: showsettingsAction }
     }

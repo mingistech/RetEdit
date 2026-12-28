@@ -16,6 +16,9 @@ public:
 public slots:
     bool write(const QString& sourceUrl, const QString& data);
     QString read(const QString& sourceUrl);
+
+public:
+    Q_INVOKABLE bool exists(const QString& path);
 };
 
 #endif // FILEIO_H

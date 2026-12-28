@@ -1,7 +1,14 @@
 #include "fileio.h"
+#include <QFileInfo>
 
 FileIO::FileIO()
 {
+}
+
+bool FileIO::exists(const QString& path)
+{
+    QFileInfo info(path);
+    return info.exists() && info.isFile();
 }
 
 bool FileIO::write(const QString& sourceUrl, const QString& data) {

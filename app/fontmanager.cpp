@@ -486,6 +486,21 @@ void FontManager::updateFilteredFonts()
     emit filteredFontListChanged();
 }
 
+QFont FontManager::makeTerminalFont(const QString &family, int pixelSize, bool lowResolution) const
+{
+    QFont font(family);
+    font.setPixelSize(pixelSize);
+    if (lowResolution) {
+        // Mirror qtermwidget's TerminalDisplay::updateFonts: bitmap fonts are
+        // rendered without antialiasing and with full hinting so the glyphs
+        // snap to the pixel grid and read as classic terminal bitmaps rather
+        // than smooth anti-aliased outlines.
+        font.setStyleStrategy(QFont::NoAntialias);
+        font.setHintingPreference(QFont::PreferFullHinting);
+    }
+    return font;
+}
+
 void FontManager::updateComputedFont()
 {
     const FontEntry *font = findFontByName(m_fontName);

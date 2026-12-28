@@ -83,6 +83,30 @@ Item {
     // Action deferred until the unsaved-changes question is answered.
     property var pendingAction: null
 
+    // ---- scrolling (manual) ----
+    //
+    // Qt 6.12's TextEdit/TextArea has NO contentX/contentY (assignment
+    // fails with "Cannot assign to non-existent property"), and wrapping in a
+    // ScrollView would break the CRT capture (it translates the whole item
+    // inside a clipping parent, which ShaderEffectSource ignores). So we
+    // emulate scrolling ourselves: the TextArea sits in a clipped wrapper and
+    // is translated by -scrollX/-scrollY, which the captured texture sees.
+    property real scrollX: 0
+    property real scrollY: 0
+
+    function scrollMaxY() {
+        return Math.max(0, editor.contentHeight - editorContainer.rawHeight)
+    }
+    function scrollMaxX() {
+        return Math.max(0, editor.contentWidth - editorContainer.rawWidth)
+    }
+    function setScrollY(y) {
+        editorContainer.scrollY = Math.max(0, Math.min(y, editorContainer.scrollMaxY()))
+    }
+    function setScrollX(x) {
+        editorContainer.scrollX = Math.max(0, Math.min(x, editorContainer.scrollMaxX()))
+    }
+
     function updateSources() {
         editor.update()
     }
@@ -201,6 +225,7 @@ Item {
         }
     }
 
+
     function openFile() {
         withUnsavedGuard(function() {
             if (editorContainer.lastFolder)
@@ -227,17 +252,50 @@ Item {
     // its background property) so it is part of the captured texture and is
     // hidden along with it by hideSource — never a sibling painted on top of
     // the effect.
-    TextArea {
-        id: editor
-
-        // Virtual grid: the text source is sized at parent/screenScaling (not
-        // anchors.fill), exactly like the upstream QMLTermWidget. The texture
-        // pipeline then scales it up to fill the window, so bitmap themes get
-        // the same on-screen glyph size as cool-retro-term at the same
-        // Scaling settings.
+    // The clipped wrapper is what the shaders capture; the TextArea moves
+    // inside it, so the capture shows the scrolled content.
+    Item {
+        id: clipper
         width: editorContainer.rawWidth
         height: editorContainer.rawHeight
         anchors.centerIn: parent
+        clip: true
+
+    // Occluder covering the whole padded strip at the top of the grid: text
+    // scrolled past it (including the cursor-follow scroll that fires on
+    // load) would otherwise appear over the macOS window controls. It lives
+    // in the CLIPPER, not the scrolling TextArea, so it stays fixed over the
+    // control strip; because it is inside the captured subtree the shaders
+    // recolor it like any background pixel — no visible band, and all CRT
+    // effects (scanlines/noise/glow) apply to it identically.
+    Rectangle {
+        id: topOccluder
+        width: clipper.width
+        // Extends from the TOP OF THE CAPTURED TEXTURE down to the padding
+        // edge. The ShaderEffectSource's sourceRect starts at -margin (above
+        // the clipper) and the texture capture ignores the clipper's clip:true
+        // (verified: text scrolled above clipper y=0 was visible in the top
+        // band), so covering only 0..topPadding left a sliver of scrolled
+        // glyphs in the margin rows. Growing DOWNWARD past topPadding would
+        // clip the first glyph row; growing upward into the margin is safe.
+        y: -editorContainer.margin
+        height: editor.topPadding + editorContainer.margin
+        color: "black"
+        z: 1
+    }
+
+    TextArea {
+        id: editor
+        // The editor item must be at least as large as the whole document's
+        // HEIGHT: a TextEdit paints only within its own bounding rect, so an
+        // item sized to the viewport would clip glyphs below the fold no
+        // matter how far it is translated. The width is fixed to the viewport
+        // so WordWrap knows where to break lines (it can't be sized from
+        // contentWidth when the content wraps).
+        width: clipper.width
+        height: Math.max(clipper.height, editor.contentHeight)
+        x: -editorContainer.scrollX
+        y: -editorContainer.scrollY
 
         // The shaders map the captured texture's luminance -> theme colors
         // (bright glyphs -> fontColor, dark -> backgroundColor), so render
@@ -249,11 +307,48 @@ Item {
         selectionColor: appSettings.fontColor
         selectedTextColor: appSettings.backgroundColor
         persistentSelection: true
-        wrapMode: TextEdit.NoWrap
+        wrapMode: TextEdit.WordWrap
+        // Bitmap/low-res fonts must render via the platform renderer with
+        // antialiasing off, exactly like cool-retro-term's QPainter terminal
+        // (QFont::NoAntialias). The default QtRendering distance-field path
+        // smooths glyph edges and ignores embedded bitmap strikes.
+        renderType: TextEdit.NativeRendering
         leftPadding: 0
         rightPadding: 0
-        topPadding: 0
+        // Inset glyphs below the macOS traffic-light buttons. This padding is
+        // in VIRTUAL-GRID units, and the shader stretches the grid over the
+        // window by `screenScaling` (2 for the bitmap fonts, 1 for Modern
+        // fonts), so a fixed 16 would only be ~32 window px on bitmap themes
+        // and ~16 px — inside the traffic lights — on Modern ones. Divide the
+        // desired on-screen inset (~32 px) by the scaling to keep the inset
+        // constant on screen. The background Rectangle still fills the whole
+        // item, so the CRT effect covers the full window with no visible band.
+        topPadding: Math.round(32 / (editorContainer.screenScaling || 1))
         bottomPadding: 0
+
+        // NOTE: no ScrollBar attached here on purpose. The attached
+        // ScrollBar property only works with Flickable/ScrollView-derived
+        // items; TextArea is neither, so Qt ignores it (with a runtime
+        // warning) and wires no scrolling, indicator, or cursor-follow.
+        // Scrolling is the manual scrollX/scrollY mechanism on
+        // editorContainer; the indicators are the non-attached bars below.
+
+        onCursorRectangleChanged: {
+            // Cursor-follow (ScrollResolver's job for Flickable-based
+            // controls, done manually): keep the caret in view as it moves
+            // by typing, arrows, or selection. cursorRectangle is in
+            // document coordinates, consistent with scrollX/scrollY.
+            const r = editor.cursorRectangle
+            if (r.y < editorContainer.scrollY)
+                editorContainer.setScrollY(r.y)
+            else if (r.y + r.height > editorContainer.scrollY + clipper.height)
+                editorContainer.setScrollY(r.y + r.height - clipper.height)
+            if (r.x < editorContainer.scrollX)
+                editorContainer.setScrollX(r.x)
+            else if (r.x + r.width > editorContainer.scrollX + clipper.width)
+                editorContainer.setScrollX(r.x + r.width - clipper.width)
+        }
+
         // The capture samples a region slightly larger than the text area
         // (upstream's sourceRect = (-margin, -margin, totalWidth,
         // totalHeight)), so the black field extends past the glyphs on every
@@ -274,6 +369,7 @@ Item {
             editorContainer.updateSources()
         }
     }
+    } // clipper
 
     // ---- font management (mirrors the upstream terminal behavior) ----
     Connections {
@@ -282,7 +378,7 @@ Item {
         function onTerminalFontChanged(fontFamily, pixelSize, lineSpacing,
                                       screenScaling, fontWidth,
                                       fallbackFontFamily, lowResolutionFont) {
-            editor.font = Qt.font({ family: fontFamily, pixelSize: pixelSize })
+            editor.font = appSettings.fontManager.makeTerminalFont(fontFamily, pixelSize, lowResolutionFont)
             editorContainer.fontWidth = fontWidth
             editorContainer.screenScaling = screenScaling
             editorContainer.scaleTexture =
@@ -297,6 +393,91 @@ Item {
         editorContainer.loaded = true
     }
 
+
+
+    // ---- mouse interaction + wheel / trackpad scrolling ----
+    //
+    // Mirrors upstream cool-retro-term: a full-window MouseArea that forwards
+    // events to the terminal (simulateMousePress/Move/Release there). It must
+    // cover the whole window because the clipper is sized in virtual-grid
+    // units (half the window for bitmap fonts) and the shader stretches the
+    // captured texture to the window — most visible text has no interactive
+    // item under it, so native clicks land on dead space. We map window
+    // coords into editor content coords and drive cursorPosition/select
+    // directly. Wheel events scroll via editorContainer.setScrollY/X
+    // (TextArea is not a Flickable, so nothing else would scroll it).
+    MouseArea {
+        id: mouseArea
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        cursorShape: Qt.IBeamCursor
+        propagateComposedEvents: false
+
+        property int anchorPosition: 0
+
+        // Window coords -> editor content coords. The captured texture's
+        // sourceRect is totalWidth x totalHeight grid units starting at
+        // (-margin, -margin), stretched across the whole window, so
+        // clipper = (x / width) * total - margin. The editor sits inside the
+        // clipper translated by -scrollX/-scrollY, so subtracting editor.x/y
+        // adds the scroll offset back.
+        function toEditorPos(x, y) {
+            var cx = (x / width) * editorContainer.totalWidth - editorContainer.margin
+            var cy = (y / height) * editorContainer.totalHeight - editorContainer.margin
+            return Qt.point(cx - editor.x, cy - editor.y)
+        }
+
+        onPressed: (mouse) => {
+            editor.forceActiveFocus()
+            if (mouse.button === Qt.RightButton) {
+                if (menuLoader.item)
+                    menuLoader.item.popup()
+                return
+            }
+            var p = toEditorPos(mouse.x, mouse.y)
+            mouseArea.anchorPosition = editor.positionAt(p.x, p.y)
+            editor.cursorPosition = mouseArea.anchorPosition
+        }
+        onPositionChanged: (mouse) => {
+            if (!(mouse.buttons & Qt.LeftButton))
+                return
+            var p = toEditorPos(mouse.x, mouse.y)
+            var pos = editor.positionAt(p.x, p.y)
+            editor.select(Math.min(mouseArea.anchorPosition, pos),
+                          Math.max(mouseArea.anchorPosition, pos))
+        }
+        onDoubleClicked: (mouse) => {
+            var p = toEditorPos(mouse.x, mouse.y)
+            editor.cursorPosition = editor.positionAt(p.x, p.y)
+            editor.selectWord()
+        }
+        onWheel: (wheel) => {
+            var dy, dx
+            if (wheel.pixelDelta.y !== 0 || wheel.pixelDelta.x !== 0) {
+                // Trackpad: pixel-accurate deltas.
+                dy = wheel.pixelDelta.y
+                dx = wheel.pixelDelta.x
+            } else {
+                // Mouse wheel: 120 units per notch; 3 lines per notch.
+                // TextEdit has no lineHeight in Qt 6.12; approximate the
+                // line height from the document (uniform for our fonts).
+                var lines = Math.max(1, editor.text.split("\n").length)
+                var lh = editor.contentHeight / lines
+                dy = (wheel.angleDelta.y / 120) * lh * 3
+                dx = (wheel.angleDelta.x / 120) * lh * 3
+            }
+            editorContainer.setScrollY(editorContainer.scrollY - dy)
+            editorContainer.setScrollX(editorContainer.scrollX - dx)
+        }
+    }
+
+    // ---- scroll indicators ----
+    //
+    // The ScrollBar attached property only works with Flickable/ScrollView,
+    // so scrolling uses standalone bars. They live in TerminalContainer.qml,
+    // not here: this whole terminal subtree renders *under* the opaque shader
+    // output (z = -1), so bars declared here would be invisible.
+
     // ---- capture the editor into a texture for the shaders ----
     // Mirrors the upstream kterminalSource geometry: the sampled region is the
     // full virtual grid (totalWidth × totalHeight) offset by the margin, and
@@ -304,9 +485,17 @@ Item {
     // glyphs are upscaled to fill the window.
     ShaderEffectSource {
         id: editorSource
-        sourceItem: editor
-        hideSource: true
-        wrapMode: ShaderEffectSource.Repeat
+        sourceItem: clipper
+        // NOTE: no hideSource here (unlike upstream, where the captured item
+        // is an offscreen widget). The clipper must stay in the scene so the
+        // TextArea receives mouse/keyboard events natively; the dynamic
+        // ShaderEffect (z: 1 in ShaderTerminal.qml) paints over it opaquely,
+        // so it is never seen directly.
+        // ClampToEdge (not Repeat): if CRT curvature ever samples past the
+        // texture edge, Repeat would wrap bright text from the BOTTOM of the
+        // document up into the top strip above the window controls. Clamping
+        // samples the (black) edge pixel instead.
+        wrapMode: ShaderEffectSource.ClampToEdge
         visible: false
         textureSize: Qt.size(editorContainer.totalWidth * editorContainer.scaleTexture,
                               editorContainer.totalHeight * editorContainer.scaleTexture)
@@ -338,7 +527,9 @@ Item {
         nameFilters: [qsTr("Text Files (*.txt)"), qsTr("All Files (*)")]
         onAccepted: {
             editorContainer.lastFolder = currentFolder
-            editorContainer.loadFile(selectedFile)
+            // Open in a NEW window so previously opened files stay available
+            // (opening a second file must not replace the first).
+            appRoot.openFileInNewWindow(selectedFile)
         }
     }
 
@@ -385,12 +576,12 @@ Item {
         property int burnInScaling: scaleTexture * appSettings.burnInQuality
 
         width: Math.round(appSettings.lowResolutionFont
-               ? editor.width * Math.max(1, burnInScaling)
-               : editor.width * scaleTexture * appSettings.burnInQuality)
+               ? clipper.width * Math.max(1, burnInScaling)
+               : clipper.width * scaleTexture * appSettings.burnInQuality)
 
         height: Math.round(appSettings.lowResolutionFont
-                ? editor.height * Math.max(1, burnInScaling)
-                : editor.height * scaleTexture * appSettings.burnInQuality)
+                ? clipper.height * Math.max(1, burnInScaling)
+                : clipper.height * scaleTexture * appSettings.burnInQuality)
 
         BurnInEffect {
             id: burnInEffect

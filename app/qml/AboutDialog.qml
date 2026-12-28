@@ -1,15 +1,17 @@
 /*******************************************************************************
-* Copyright (c) 2013-2021 "Filippo Scognamiglio"
-* https://github.com/Swordfish90/cool-retro-term
+* RetEdit — a text editor with the cool-retro-term CRT effect pipeline.
 *
-* This file is part of cool-retro-term.
+* The CRT effects and font/theme machinery are reused from cool-retro-term
+* (GPL-3.0, "Filippo Scognamiglio", https://github.com/Swordfish90/cool-retro-term).
 *
-* cool-retro-term is free software: you can redistribute it and/or modify
+* This file is part of RetEdit.
+*
+* RetEdit is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
 * the Free Software Foundation, either version 3 of the License, or
 * (at your option) any later version.
 *
-* This program is distributed in the hope that it will be useful,
+* RetEdit is distributed in the hope that it will be useful,
 * but WITHOUT ANY WARRANTY; without even the implied warranty of
 * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 * GNU General Public License for more details.
@@ -34,7 +36,7 @@ ApplicationWindow {
         spacing: 15
         Text {
             Layout.alignment: Qt.AlignHCenter
-            text: "cool-retro-term"
+            text: "RetEdit"
             color: palette.text
             font {
                 bold: true
@@ -93,7 +95,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 Layout.alignment: Qt.AlignHCenter
                 fillMode: Image.PreserveAspectFit
-                source: "images/crt256.png"
+                source: "images/retedit256.png"
                 smooth: true
             }
             Text {
@@ -101,9 +103,10 @@ ApplicationWindow {
                 horizontalAlignment: Text.AlignHCenter
                 color: palette.text
                 text: appSettings.version + "\n" + qsTr(
-                          "Author: ") + "Filippo Scognamiglio\n" + qsTr(
-                          "Email: ") + "flscogna@gmail.com\n" + qsTr(
-                          "Source: ") + "https://github.com/Swordfish90/cool-retro-term\n"
+                          "Author: ") + "Brandon Thompson\n" + qsTr(
+                          "CRT effects reused from ")
+                      + "cool-retro-term"
+                      + " (GPL-3.0, Filippo Scognamiglio)\n"
             }
         }
     }
@@ -116,9 +119,8 @@ ApplicationWindow {
                 readOnly: true
                 wrapMode: TextEdit.Wrap
                 color: palette.text
-                text: "Copyright (c) 2013-2025 Filippo Scognamiglio <flscogna@gmail.com>\n\n"
-                      + "https://github.com/Swordfish90/cool-retro-term\n\n" +
-                      "cool-retro-term is free software: you can redistribute it and/or modify "
+                text: "Copyright (c) 2026 Brandon Thompson\n\n"
+                      + "RetEdit is free software: you can redistribute it and/or modify "
                       + "it under the terms of the GNU General Public License as published by "
                       + "the Free Software Foundation, either version 3 of the License, or "
                       + "(at your option) any later version.\n\n" +
@@ -127,7 +129,10 @@ ApplicationWindow {
                       + "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the "
                       + "GNU General Public License for more details.\n\n" +
                       "You should have received a copy of the GNU General Public License "
-                      + "along with this program.  If not, see <http://www.gnu.org/licenses/>."
+                      + "along with this program.  If not, see <http://www.gnu.org/licenses/>.\n\n"
+                      + "The CRT effect pipeline and terminal machinery are reused from\n"
+                      + "cool-retro-term, Copyright (c) 2013-2025 Filippo Scognamiglio,\n"
+                      + "GPL-3.0, https://github.com/Swordfish90/cool-retro-term."
             }
         }
     }
