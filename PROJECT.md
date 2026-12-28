@@ -992,3 +992,9 @@ new entry whenever the user reports a problem and it gets fixed; cross-ref the
     `https://github.com/mingistech/RetEdit.git` (origin/main). Rebrand
     commit (retedit icons, native window styling, find/replace bar) landed
     before first push; `.DS_Store` and generated `main.moc` gitignored.
+21. **2026-12-28 — First release v0.1.0 (notarized).** Built with
+    macdeployqt; had to install_name_tool-fix two SVG plugin QtSvg refs and
+    re-sign ALL nested dylibs with Developer ID + hardened runtime (first
+    notarytool pass was Invalid: missing runtime + unsigned helper dylibs).
+    Info.plist: com.mingistech.retedit, 0.1.0. Stapled; released via gh CLI
+    (zip: RetEdit-0.1.0.zip; tag v0.1.0 -> 7a72c1d).
