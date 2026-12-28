@@ -988,3 +988,7 @@ new entry whenever the user reports a problem and it gets fixed; cross-ref the
     `withUnsavedGuard` (dirty alias + guard forwarders on TerminalContainer).
 19. "Don't Save" left the window open — pending action re-entered the guard;
     it now calls `appRoot.closeWindow()` directly.
+20. **2026-12-28 — Pushed to GitHub.** New remote
+    `https://github.com/mingistech/RetEdit.git` (origin/main). Rebrand
+    commit (retedit icons, native window styling, find/replace bar) landed
+    before first push; `.DS_Store` and generated `main.moc` gitignored.
